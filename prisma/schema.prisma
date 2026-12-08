@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ReelForge Studio — see DESIGN.md. JSON blobs are stored as serialized
+// strings (SQLite-safe) and parsed at the API boundary.
+
+model Job {
+  id        String   @id @default(uuid())
+  type      String // ingest | analyze | generate | assemble
+  status    String   @default("queued") // queued | processing | completed | failed
+  stage     String?
+  progress  Int      @default(0)
+  payload   String // JSON string
+  result    String? // JSON string
+  error     String?
+  costUsd   Float    @default(0)
+  assets    Asset[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([type, status])
+}
+
+model Asset {
+  id          String      @id @default(uuid())
+  jobId       String?
+  job         Job?        @relation(fields: [jobId], references: [id])
+  kind        String // source_video | keyframe | still | generated_clip | audio | rough_cut | video_md
+  storagePath String // relative to data/
+  mimeType    String
+  sizeBytes   Int         @default(0)
+  provenance  String? // JSON string
+  meta        String? // JSON string (duration, width, height, ...)
+  breakdowns  Breakdown[] @relation("sourceAsset")
+  createdAt   DateTime    @default(now())
+  deletedAt   DateTime? // soft-delete (trash) timestamp; null = active
+
+  @@index([kind, createdAt])
+  @@index([deletedAt])
+}
+
+model Breakdown {
+  id            String  @id @default(uuid())
+  sourceAssetId String  @unique
+  sourceAsset   Asset   @relation("sourceAsset", fields: [sourceAssetId], references: [id])
+  jobId         String?
+  title         String?
+  videoMd       String
+  shots         String // JSON array of Shot
+  createdAt     DateTime @default(now())
+  deletedAt     DateTime? // soft-delete (trash) timestamp; null = active
+
+  @@index([deletedAt])
+}
+
+/// API keys / runtime secrets, stored in the DB so they survive .env resets.
+/// Values are write-only from the Keys UI; never exposed in API responses.
+model Secret {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+/// Scraped SF/Bay Area news headline (RSS or BrightData-extracted).
+model NewsItem {
+  id          String    @id @default(uuid())
+  source      String
+  title       String
+  summary     String?
+  url         String    @unique
+  category    String    @default("general")
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([category, publishedAt])
+  @@index([createdAt])
+}
+
+/// Scraped SF/Bay Area event (calendar entry).
+model EventItem {
+  id          String    @id @default(uuid())
+  source      String
+  title       String
+  category    String    @default("community")
+  startAt     DateTime?
+  endAt     DateTime?
+  venue       String?
+  url         String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+
+  @@index([category, startAt])
+  @@index([startAt])
+}
+
+/// Generated newsletter (paraphrased stories in a chosen narrative voice).
+model Newsletter {
+  id        String   @id @default(uuid())
+  title     String
+  voice     String
+  theme     String?
+  bodyHtml  String
+  bodyText  String
+  sources   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// A subscribed external newsletter (RSS feed) whose issues are ingested as NewsItems.
+model NewsletterSource {
+  id            String    @id @default(uuid())
+  url           String    @unique
+  label         String
+  feedUrl       String
+  lastFetchedAt DateTime?
+  articleCount  Int       @default(0)
+  createdAt     DateTime  @default(now())
+}
+
+/// A saved character profile (for the Character Builder — reuse across projects).
+model Character {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  imageAssetId String?
+  voice       String?
+  engine      String   @default("joypix-motion2")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// DB-driven custom style presets (reverse-engineered from videos or curated).
+model CustomPreset {
+  id        String   @id @default(uuid())
+  name      String
+  prompt    String
+  motion    String   @default("kenburns")
+  category  String   @default("custom")
+  createdAt DateTime @default(now())
+}
+
+/// Viral story structures / narrative templates.
+model StoryTemplate {
+  id        String   @id @default(uuid())
+  name      String
+  prompt    String
+  category  String   @default("viral")
+  createdAt DateTime @default(now())
+}
+
+/// Visual critic scorecard for a generated clip. One row per critique pass.
+model Critique {
+  id          String   @id @default(uuid())
+  assetId     String
+  shotIndex   Int      @default(0)
+  scoresJson  String
+  overall     Float    @default(0)
+  feedback    String?
+  verdict     String   @default("pass")
+  retryAssetId String?
+  createdAt   DateTime @default(now())
+
+  @@index([assetId, createdAt])
+  @@index([verdict])
+  @@index([createdAt])
+}
+
+/// A sound stage cue sheet — layered audio beds, Foley, and pacing cuts for one rough cut.
+model SoundCue {
+  id         String   @id @default(uuid())
+  roughCutId String
+  cuesJson   String
+  bedAssetId String?
+  createdAt  DateTime @default(now())
+
+  @@index([roughCutId])
+}
+
+/// RAG embedding for a NewsItem.
+model NewsEmbedding {
+  id          String   @id @default(uuid())
+  newsItemId  String   @unique
+  embedding   String
+  modelVersion String  @default("hash-256")
+  createdAt   DateTime @default(now())
+}
