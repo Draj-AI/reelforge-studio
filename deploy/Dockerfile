@@ -9,10 +9,10 @@ FROM oven/bun:1 AS builder
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY prisma ./prisma
-# Switch to the Postgres schema for production (Neon).
-RUN cp prisma/schema.prod.prisma prisma/schema.prisma && bunx prisma generate
 COPY . .
+# Switch to the Postgres schema for production (Neon).
+# MUST come AFTER `COPY . .` — otherwise COPY overwrites the swap with the dev SQLite schema.
+RUN cp prisma/schema.prod.prisma prisma/schema.prisma && bunx prisma generate
 RUN mkdir -p scripts  # ensure scripts/ exists even if not in source
 RUN bun run build
 # Safeguard: ensure the Prisma client + query engine land inside the standalone bundle.
